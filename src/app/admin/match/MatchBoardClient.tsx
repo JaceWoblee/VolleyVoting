@@ -69,6 +69,49 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
   const [liberoShares, setLiberoShares] = useState<Record<string, number>>({});
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [matchFinished, setMatchFinished] = useState<boolean>(false);
+  const [extraPlayers, setExtraPlayers] = useState<Player[]>([]);
+  const [isAddingPlayer, setIsAddingPlayer] = useState<boolean>(false);
+  const [newPlayerName, setNewPlayerName] = useState<string>('');
+  const [newPlayerNumber, setNewPlayerNumber] = useState<string>('99');
+  const [newPlayerRole, setNewPlayerRole] = useState<string>('Neben');
+
+  const allPlayers = useMemo(
+  () => [...initialPlayers, ...extraPlayers],
+  [initialPlayers, extraPlayers]
+);
+
+  // Restore added guests if the iPad refreshes mid-match
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('d5_match_extra_players');
+      if (saved) setExtraPlayers(JSON.parse(saved));
+    } catch {}
+  }, []);
+
+  const handleAddExtraPlayer = () => {
+    const trimmed = newPlayerName.trim();
+    if (!trimmed) {
+      alert('Bitte gib einen Namen ein.');
+      return;
+    }
+    if (allPlayers.some(p => p.name.toLowerCase() === trimmed.toLowerCase())) {
+      alert('Eine Spielerin mit diesem Namen ist bereits in der Liste.');
+      return;
+    }
+    const newPlayer: Player = {
+      name: trimmed,
+      number: parseInt(newPlayerNumber, 10) || 0,
+      role: newPlayerRole,
+      mental: 5,
+      physical: 5,
+    };
+    const updated = [...extraPlayers, newPlayer];
+    setExtraPlayers(updated);
+    localStorage.setItem('d5_match_extra_players', JSON.stringify(updated));
+    setNewPlayerName('');
+    setNewPlayerNumber('99');
+    setIsAddingPlayer(false);
+  };
 
   useEffect(() => {
     const fetchLiveMatch = async () => {
@@ -120,7 +163,7 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
     }
   };
 
-  const availableLiberos = useMemo(() => initialPlayers.filter(p => p.role === 'Libera'), [initialPlayers]);
+  const availableLiberos = useMemo(() => allPlayers.filter(p => p.role === 'Libera'), [allPlayers]);
 
   const currentSetSubsCount = useMemo(() => {
     const currentSet = matchSets.find(s => s.setNumber === currentSetNumber);
@@ -165,14 +208,14 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
       outs.add(sub.playerOut);
     });
 
-    initialPlayers.forEach(p => {
+    allPlayers.forEach(p => {
       if (ins.has(p.name) && outs.has(p.name)) {
         burned.add(p.name);
       }
     });
 
     return burned;
-  }, [matchSets, currentSetNumber, initialPlayers]);
+  }, [matchSets, currentSetNumber, allPlayers]);
 
   const benchPartners = useMemo(() => {
     const partners: (string | null)[] = [null, null, null, null, null, null];
@@ -234,8 +277,8 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
 
         // --- DOPPELWECHSEL LOGIK (Pass <-> Dia) ---
         let secondarySub: { playerOut: string; playerIn: string; boxIndex: number } | undefined = undefined;
-        const pOutObj = initialPlayers.find(p => p.name === playerOut);
-        const pInObj = initialPlayers.find(p => p.name === playerName);
+        const pOutObj = allPlayers.find(p => p.name === playerOut);
+        const pInObj = allPlayers.find(p => p.name === playerName);
 
         if (pOutObj && pInObj) {
           const isPassDiaSwap = (pOutObj.role === 'Pass' && pInObj.role === 'Dia') ||
@@ -247,7 +290,7 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
 
             const otherBoxIndex = court.findIndex((name, idx) => {
               if (idx === activeBox || !name) return false;
-              const p = initialPlayers.find(x => x.name === name);
+              const p = allPlayers.find(x => x.name === name);
               return p && p.role === targetRoleOut;
             });
 
@@ -255,7 +298,7 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
               const otherPlayerOut = court[otherBoxIndex]!;
               const requiredOtherBenchPlayer = benchPartners[otherBoxIndex];
 
-              const availableForOther = initialPlayers.filter(p => {
+              const availableForOther = allPlayers.filter(p => {
                 if (p.role !== targetRoleIn) return false;
                 if (p.name === playerName) return false; 
                 if (activeOnCourtNames.has(p.name)) return false;
@@ -425,7 +468,7 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
 
   const calculateBallsPlayed = () => {
     const stats: Record<string, number> = {};
-    initialPlayers.forEach(p => stats[p.name] = 0);
+    allPlayers.forEach(p => stats[p.name] = 0);
 
     matchSets.forEach(set => {
       if (!set.finalScore) return;
@@ -482,6 +525,7 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
       const data = await res.json();
       if (data.success) {
         setMatchFinished(true);
+        localStorage.removeItem('d5_match_extra_players');
       } else {
         alert("Fehler beim Speichern.");
       }
@@ -519,8 +563,8 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
       const currentPlayer = court[currentIdx];
       const nextPlayer = court[nextIdx];
       if (currentPlayer && nextPlayer) {
-        const currentRole = initialPlayers.find(p => p.name === currentPlayer)?.role;
-        const nextRole = initialPlayers.find(p => p.name === nextPlayer)?.role;
+        const currentRole = allPlayers.find(p => p.name === currentPlayer)?.role;
+        const nextRole = allPlayers.find(p => p.name === nextPlayer)?.role;
         if (currentRole === 'Pass' && nextRole !== 'Neben') w.push("Nach 'Pass' sollte eine 'Neben' folgen.");
         if (currentRole === 'Dia' && nextRole !== 'Neben') w.push("Nach 'Dia' sollte eine 'Neben' folgen.");
         if (currentRole === 'Neben' && nextRole !== 'Mitte') w.push("Nach 'Neben' sollte eine 'Mitte (Haupt)' folgen.");
@@ -528,9 +572,9 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
       }
     }
     return Array.from(new Set(w));
-  }, [court, initialPlayers]);
+  }, [court, allPlayers]);
 
-  const groupedPlayers = initialPlayers.reduce((acc: any, player) => {
+  const groupedPlayers = allPlayers.reduce((acc: any, player) => {
     if (!acc[player.role]) acc[player.role] = [];
     acc[player.role].push(player);
     return acc;
@@ -625,6 +669,14 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
                     🏁 Satz Beenden
                   </button>
                 )}
+                {!isMatchOver && (
+                  <button
+                    onClick={() => setIsAddingPlayer(true)}
+                    className="bg-slate-700 hover:bg-slate-600 border border-slate-500 text-white px-3 py-2 rounded-xl font-bold text-sm shadow transition-all"
+                  >
+                    + Gast
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -643,9 +695,9 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
               { label: 'Pos 5', idx: 3 }, { label: 'Pos 6', idx: 4 }, { label: 'Pos 1', idx: 5 }
             ].map(box => {
               const playerName = court[box.idx];
-              const playerObj = initialPlayers.find(p => p.name === playerName);
+              const playerObj = allPlayers.find(p => p.name === playerName);
               const benchPartnerName = benchPartners[box.idx];
-              const benchPlayerObj = initialPlayers.find(p => p.name === benchPartnerName);
+              const benchPlayerObj = allPlayers.find(p => p.name === benchPartnerName);
 
               let boxStyle = '';
               if (activeBox === box.idx) {
@@ -715,7 +767,7 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
               <span className="absolute top-1 left-2 text-[9px] font-bold uppercase tracking-widest opacity-50">Libera</span>
               {libero ? (
                 <>
-                  <span className="text-2xl font-black opacity-90">#{initialPlayers.find(p => p.name === libero)?.number}</span>
+                  <span className="text-2xl font-black opacity-90">#{allPlayers.find(p => p.name === libero)?.number}</span>
                   <span className="text-[10px] font-bold uppercase tracking-widest opacity-80">{libero}</span>
                 </>
               ) : <span className="font-bold text-2xl">+</span>}
@@ -865,6 +917,64 @@ export default function MatchBoardClient({ initialPlayers }: { initialPlayers: P
             <div className="flex gap-4 mt-8">
               <button onClick={() => setIsEndingSet(false)} className="w-1/2 bg-slate-700 py-3 rounded-xl font-bold hover:bg-slate-600">Abbrechen</button>
               <button onClick={confirmEndSet} className="w-1/2 bg-emerald-600 py-3 rounded-xl font-bold hover:bg-emerald-500">Speichern</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isAddingPlayer && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50">
+          <div className="bg-slate-800 border border-slate-700 p-8 rounded-3xl w-96 shadow-2xl text-white">
+            <h3 className="text-xl font-bold mb-4">Spielerin / Gast hinzufügen</h3>
+
+            <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Name</label>
+            <input
+              type="text"
+              placeholder="z.B. Sarah (Gast)"
+              value={newPlayerName}
+              onChange={e => setNewPlayerName(e.target.value)}
+              className="w-full bg-slate-900 border border-slate-600 p-3 rounded-xl text-white font-bold mb-4 outline-none focus:border-indigo-500"
+            />
+
+            <div className="flex gap-3 mb-6">
+              <div className="w-1/3">
+                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Nummer</label>
+                <input
+                  type="number"
+                  value={newPlayerNumber}
+                  onChange={e => setNewPlayerNumber(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-600 p-3 rounded-xl text-white font-bold outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div className="w-2/3">
+                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Rolle</label>
+                <select
+                  value={newPlayerRole}
+                  onChange={e => setNewPlayerRole(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-600 p-3 rounded-xl text-white font-bold outline-none focus:border-indigo-500"
+                >
+                  <option value="Neben">Neben</option>
+                  <option value="Dia">Dia</option>
+                  <option value="Mitte">Mitte</option>
+                  <option value="Pass">Pass</option>
+                  <option value="Libera">Libera</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex gap-4">
+              <button
+                onClick={() => setIsAddingPlayer(false)}
+                className="w-1/2 bg-slate-700 py-3 rounded-xl font-bold hover:bg-slate-600"
+              >
+                Abbrechen
+              </button>
+              <button
+                onClick={handleAddExtraPlayer}
+                className="w-1/2 bg-indigo-600 py-3 rounded-xl font-bold hover:bg-indigo-500"
+              >
+                Hinzufügen
+              </button>
             </div>
           </div>
         </div>
