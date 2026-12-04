@@ -141,6 +141,39 @@ export default function TrainingBoardClient({
   const getPlayer = (num: number | null) =>
     num === null ? null : activePool.find((p) => p.number === num) || null;
 
+  const applyLiberaMiddleSwap = (slots: (number | null)[]) => {
+    const next = [...slots];
+    const liberaIndices: number[] = [];
+    const middleOrGuestIndices: number[] = [];
+
+    next.forEach((num, idx) => {
+      const p = getPlayer(num);
+      if (!p) return;
+      if (p.role === 'Libera') liberaIndices.push(idx);
+      else if (p.role === 'Mitte' || p.number < 0) middleOrGuestIndices.push(idx);
+    });
+
+    // Only swap when the team has exactly 1 Libera and 1 Middle (or Guest)
+    if (liberaIndices.length === 1 && middleOrGuestIndices.length === 1) {
+      const libIdx = liberaIndices[0];
+      const midIdx = middleOrGuestIndices[0];
+      const frontRow = [1, 2, 3]; // Pos 2, 3, 4
+      const backRow = [0, 4, 5];  // Pos 1, 5, 6
+
+      if (frontRow.includes(libIdx) && backRow.includes(midIdx)) {
+        [next[libIdx], next[midIdx]] = [next[midIdx], next[libIdx]];
+      }
+    }
+
+    return next;
+  };
+
+  const rotateTeamForward = (slots: (number | null)[]) =>
+    applyLiberaMiddleSwap(rotateForward(slots));
+
+  const rotateTeamBackward = (slots: (number | null)[]) =>
+    applyLiberaMiddleSwap(rotateBackward(slots));
+
   const assignedNumbers = useMemo(() => {
     const set = new Set<number>();
     teamA.forEach((n) => n !== null && set.add(n));
@@ -409,6 +442,10 @@ export default function TrainingBoardClient({
         setRoundB(0);
         setServerNum(null);
         setClutchMode('point');
+
+        // 8-Ball: Always rotate BOTH sides forward after every point
+        setTeamA((prev) => rotateTeamForward(prev));
+        setTeamB((prev) => rotateTeamForward(prev));
       }
     } else {
       newScoreA = winner === 'A' ? scoreA + 1 : scoreA;
@@ -416,11 +453,11 @@ export default function TrainingBoardClient({
       setScoreA(newScoreA);
       setScoreB(newScoreB);
 
-      // Auto-rotate receiving team forward when they win the rally
+      // 6v6: Auto-rotate receiving team forward when they win the rally
       if (winner !== servingTeam) {
         setServingTeam(winner);
-        if (winner === 'A') setTeamA((prev) => rotateForward(prev));
-        else setTeamB((prev) => rotateForward(prev));
+        if (winner === 'A') setTeamA((prev) => rotateTeamForward(prev));
+        else setTeamB((prev) => rotateTeamForward(prev));
       }
     }
 
@@ -530,7 +567,7 @@ export default function TrainingBoardClient({
 
           <div className="flex items-center gap-1.5">
             <button
-              onClick={() => (isA ? setTeamA(rotateBackward) : setTeamB(rotateBackward))}
+              onClick={() => (isA ? setTeamA(rotateTeamBackward) : setTeamB(rotateTeamBackward))}
               title="Rotation zurück"
               className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-300"
             >
@@ -544,7 +581,7 @@ export default function TrainingBoardClient({
               ⚡ 5-1
             </button>
             <button
-              onClick={() => (isA ? setTeamA(rotateForward) : setTeamB(rotateForward))}
+              onClick={() => (isA ? setTeamA(rotateTeamForward) : setTeamB(rotateTeamForward))}
               title="Rotation vorwärts"
               className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-300"
             >
